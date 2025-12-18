@@ -1,0 +1,1297 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: layout(~{::content})}">
+<body>
+    <div th:fragment="content">
+        <script>
+            // Define ALL functions IMMEDIATELY in global scope - must be before HTML elements
+            (function() {
+                // Initialize global variables
+                window.imageCount = 0;
+                window.maxImages = 10;
+                window.minImages = 1;
+                window.selectedGalleryFiles = new Map();
+                window.mainImageFile = null;
+
+                // Main Image File Select Handler - Upload immediately via AJAX (EverShop style)
+                window.handleMainImageFileSelect = function(input) {
+                    if (input.files && input.files[0]) {
+                        const file = input.files[0];
+                        const container = document.getElementById('mainImageInputContainer');
+                        const uploadButton = input.closest('.form-group').querySelector('button[onclick*="mainImageFile"]');
+                        
+                        // Show loading state
+                        if (uploadButton) {
+                            uploadButton.disabled = true;
+                            uploadButton.innerHTML = '<span>⏳ Uploading...</span>';
+                        }
+                        
+                        // Upload immediately via AJAX
+                        const formData = new FormData();
+                        formData.append('images', file);
+                        formData.append('targetPath', 'categories');
+                        
+                        fetch('/api/upload/images', {
+                            method: 'POST',
+                            body: formData,
+                            headers: {
+                                'X-Requested-With': 'XMLHttpRequest'
+                            }
+                        })
+                        .then((response) => {
+                            const contentType = response.headers.get('content-type');
+                            if (!contentType || !contentType.includes('application/json')) {
+                                throw new TypeError('Invalid response from server. Please try again.');
+                            }
+                            return response.json();
+                        })
+                        .then((response) => {
+                            if (response.error) {
+                                throw new Error(response.error.message || 'Upload failed');
+                            }
+                            
+                            const uploadedImages = response.data.files || [];
+                            if (uploadedImages.length > 0) {
+                                const imageUrl = uploadedImages[0].url;
+                                
+                                if (container) {
+                                    container.innerHTML = '';
+                                    
+                                    const escapedUrl = imageUrl.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+                                    const inputWrapper = document.createElement('div');
+                                    inputWrapper.className = 'image-input-wrapper';
+                                    inputWrapper.id = 'mainImageWrapper';
+                                    inputWrapper.setAttribute('data-image-url', imageUrl);
+                                    
+                                    inputWrapper.innerHTML = `
+                                        <div class="image-input-group">
+                                            <input type="text" 
+                                                   id="mainImage" 
+                                                   name="mainImage" 
+                                                   class="image-url-input" 
+                                                   placeholder="Uploaded image URL" 
+                                                   value="${escapedUrl}"
+                                                   readonly
+                                                   style="background-color: #f8f9fa;">
+                                            <button type="button" class="btn-remove-image" onclick="window.removeMainImage()" title="Remove image">
+                                                ×
+                                            </button>
+                                        </div>
+                                    `;
+                                    
+                                    container.appendChild(inputWrapper);
+                                }
+                                
+                                // Preview the uploaded image
+                                const previewImg = document.getElementById('mainPreviewImg');
+                                const noPreview = document.getElementById('noMainPreview');
+                                const imagePreview = document.getElementById('mainImagePreview');
+                                
+                                if (previewImg && imagePreview) {
+                                    previewImg.src = imageUrl;
+                                    previewImg.style.display = 'block';
+                                    if (noPreview) noPreview.style.display = 'none';
+                                    imagePreview.style.display = 'block';
+                                }
+                            }
+                        })
+                        .catch((error) => {
+                            console.error('Upload error:', error);
+                            alert('Error uploading image: ' + error.message);
+                        })
+                        .finally(() => {
+                            // Reset file input
+                            input.value = '';
+                            
+                            // Restore button state
+                            if (uploadButton) {
+                                uploadButton.disabled = false;
+                                uploadButton.innerHTML = '<span>📷 Choose Image</span>';
+                            }
+                        });
+                    }
+                };
+
+                // Gallery Images File Select Handler - Upload immediately via AJAX (EverShop style)
+                window.handleGalleryImageFilesSelect = function(input) {
+                    if (input.files && input.files.length > 0) {
+                        const files = Array.from(input.files);
+                        const currentCount = document.querySelectorAll('.image-input-wrapper').length;
+                        const remainingSlots = window.maxImages - currentCount;
+                        const placeholder = document.getElementById('galleryPlaceholder');
+                        
+                        // Hide placeholder when images are being uploaded
+                        if (placeholder) placeholder.style.display = 'none';
+                        
+                        if (files.length > remainingSlots) {
+                            alert(`You can only add ${remainingSlots} more image(s). Maximum ${window.maxImages} images allowed.`);
+                            files.splice(remainingSlots);
+                        }
+                        
+                        // Upload files immediately via AJAX (EverShop approach)
+                        const formData = new FormData();
+                        files.forEach((file) => {
+                            formData.append('images', file);
+                        });
+                        formData.append('targetPath', 'categories');
+                        
+                        // Show loading state
+                        const uploadButton = input.closest('.form-group').querySelector('button[onclick*="galleryImageFiles"]');
+                        const originalButtonText = uploadButton ? uploadButton.innerHTML : '';
+                        if (uploadButton) {
+                            uploadButton.disabled = true;
+                            uploadButton.innerHTML = '<span>⏳ Uploading...</span>';
+                        }
+                        
+                        // Upload via AJAX
+                        fetch('/api/upload/images', {
+                            method: 'POST',
+                            body: formData,
+                            headers: {
+                                'X-Requested-With': 'XMLHttpRequest'
+                            }
+                        })
+                        .then((response) => {
+                            const contentType = response.headers.get('content-type');
+                            if (!contentType || !contentType.includes('application/json')) {
+                                throw new TypeError('Invalid response from server. Please try again.');
+                            }
+                            return response.json();
+                        })
+                        .then((response) => {
+                            if (response.error) {
+                                throw new Error(response.error.message || 'Upload failed');
+                            }
+                            
+                            // Process uploaded images
+                            const uploadedImages = response.data.files || [];
+                            uploadedImages.forEach((imageInfo, index) => {
+                                if (currentCount + index >= window.maxImages) return;
+                                
+                                const fileIndex = window.imageCount;
+                                const imageUrl = imageInfo.url;
+                                
+                                // Create input wrapper with uploaded URL
+                                const container = document.getElementById('imageInputsContainer');
+                                if (!container) return;
+                                
+                                const inputId = 'imageUrl_' + fileIndex;
+                                const inputWrapper = document.createElement('div');
+                                inputWrapper.className = 'image-input-wrapper';
+                                inputWrapper.id = 'imageWrapper_' + fileIndex;
+                                inputWrapper.setAttribute('data-image-url', imageUrl);
+                                
+                                const escapedUrl = imageUrl.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+                                
+                                inputWrapper.innerHTML = `
+                                    <div class="image-input-group">
+                                        <input type="text" 
+                                               id="${inputId}" 
+                                               name="imageUrls" 
+                                               class="image-url-input" 
+                                               placeholder="Uploaded image URL" 
+                                               value="${escapedUrl}"
+                                               readonly
+                                               style="background-color: #f8f9fa;">
+                                        <button type="button" class="btn-remove-image" onclick="window.removeImage(${fileIndex})" title="Remove image">
+                                            ×
+                                        </button>
+                                    </div>
+                                `;
+                                
+                                container.appendChild(inputWrapper);
+                                
+                                // Display image in gallery immediately
+                                if (window.updateImagePreview) {
+                                    window.updateImagePreview(fileIndex, imageUrl);
+                                }
+                                
+                                window.imageCount++;
+                            });
+                            
+                            if (window.updateAddButtonState) window.updateAddButtonState();
+                        })
+                        .catch((error) => {
+                            console.error('Upload error:', error);
+                            alert('Error uploading images: ' + error.message);
+                        })
+                        .finally(() => {
+                            // Reset file input
+                            input.value = '';
+                            
+                            // Restore button state
+                            if (uploadButton) {
+                                uploadButton.disabled = false;
+                                uploadButton.innerHTML = originalButtonText;
+                            }
+                        });
+                    }
+                };
+
+                // Remove Main Image
+                window.removeMainImage = function() {
+                    const mainImageFileInput = document.getElementById('mainImageFile');
+                    const container = document.getElementById('mainImageInputContainer');
+                    const previewImg = document.getElementById('mainPreviewImg');
+                    const imagePreview = document.getElementById('mainImagePreview');
+                    
+                    if (mainImageFileInput) mainImageFileInput.value = '';
+                    if (container) container.innerHTML = '';
+                    window.mainImageFile = null;
+                    if (previewImg) previewImg.style.display = 'none';
+                    if (imagePreview) imagePreview.style.display = 'none';
+                };
+
+                // Calculate Offered Price
+                window.calculateOfferedPrice = function() {
+                    const priceEl = document.getElementById('price');
+                    const percentageEl = document.getElementById('offeredPercentage');
+                    const offeredPriceEl = document.getElementById('offeredPrice');
+                    
+                    if (!priceEl || !percentageEl || !offeredPriceEl) return;
+                    
+                    const price = parseFloat(priceEl.value) || 0;
+                    const percentage = parseFloat(percentageEl.value) || 0;
+                    
+                    if (price > 0 && percentage > 0) {
+                        const discount = price * (percentage / 100);
+                        const offeredPrice = price - discount;
+                        offeredPriceEl.value = offeredPrice.toFixed(2);
+                    } else {
+                        offeredPriceEl.value = '';
+                    }
+                };
+
+                // Validate Category Form
+                window.validateCategoryForm = function() {
+                    let isValid = true;
+                    
+                    const name = document.getElementById('name');
+                    if (name && !name.value.trim()) {
+                        const nameError = document.getElementById('nameError');
+                        if (nameError) nameError.textContent = 'Name is required';
+                        isValid = false;
+                    } else {
+                        const nameError = document.getElementById('nameError');
+                        if (nameError) nameError.textContent = '';
+                    }
+
+                    const sku = document.getElementById('sku');
+                    if (sku && !sku.value.trim()) {
+                        const skuError = document.getElementById('skuError');
+                        if (skuError) skuError.textContent = 'SKU is required';
+                        isValid = false;
+                    } else {
+                        const skuError = document.getElementById('skuError');
+                        if (skuError) skuError.textContent = '';
+                    }
+
+                    const quantity = document.getElementById('quantity');
+                    if (quantity && (!quantity.value || parseInt(quantity.value) < 0)) {
+                        const quantityError = document.getElementById('quantityError');
+                        if (quantityError) quantityError.textContent = 'Quantity is required and must be 0 or greater';
+                        isValid = false;
+                    } else {
+                        const quantityError = document.getElementById('quantityError');
+                        if (quantityError) quantityError.textContent = '';
+                    }
+
+                    const price = document.getElementById('price');
+                    if (price && (!price.value || parseFloat(price.value) < 0)) {
+                        const priceError = document.getElementById('priceError');
+                        if (priceError) priceError.textContent = 'Price is required and must be 0 or greater';
+                        isValid = false;
+                    } else {
+                        const priceError = document.getElementById('priceError');
+                        if (priceError) priceError.textContent = '';
+                    }
+
+                    const imageInputs = document.querySelectorAll('input[name="imageUrls"]');
+                    const filledImages = Array.from(imageInputs).filter(input => input.value && input.value.trim() !== '');
+                    
+                    if (filledImages.length < window.minImages) {
+                        const imagesError = document.getElementById('imagesError');
+                        if (imagesError) imagesError.textContent = 'At least ' + window.minImages + ' image is required';
+                        isValid = false;
+                    } else if (filledImages.length > window.maxImages) {
+                        const imagesError = document.getElementById('imagesError');
+                        if (imagesError) imagesError.textContent = 'Maximum ' + window.maxImages + ' images allowed';
+                        isValid = false;
+                    } else {
+                        const imagesError = document.getElementById('imagesError');
+                        if (imagesError) imagesError.textContent = '';
+                    }
+
+                    return isValid;
+                };
+
+                // Prepare Form Data - No longer needed since images are uploaded via AJAX
+                // Images are already uploaded and URLs are stored in hidden inputs
+                window.prepareFormData = function() {
+                    // Images are already uploaded via AJAX, so we just need to ensure URLs are in the form
+                    // This function is kept for compatibility but doesn't need to do anything
+                    return true;
+                };
+
+                // Add Image Input (for URLs)
+                window.addImageInput = function(existingUrl = '') {
+                    if (window.imageCount >= window.maxImages) {
+                        alert('Maximum ' + window.maxImages + ' images allowed');
+                        return;
+                    }
+
+                    const container = document.getElementById('imageInputsContainer');
+                    if (!container) return;
+                    
+                    const inputId = 'imageUrl_' + window.imageCount;
+                    
+                    const inputWrapper = document.createElement('div');
+                    inputWrapper.className = 'image-input-wrapper';
+                    inputWrapper.id = 'imageWrapper_' + window.imageCount;
+                    
+                    // If it's a URL input (not a file), make it editable
+                    const isUrl = existingUrl && (existingUrl.startsWith('http://') || existingUrl.startsWith('https://') || existingUrl.startsWith('/'));
+                    const readonlyAttr = isUrl ? '' : 'readonly style="background-color: #f8f9fa;"';
+                    const escapedUrl = (existingUrl || '').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+                    
+                    inputWrapper.innerHTML = `
+                        <div class="image-input-group">
+                            <input type="text" 
+                                   id="${inputId}" 
+                                   name="imageUrls" 
+                                   class="image-url-input" 
+                                   placeholder="${isUrl ? 'Enter image URL' : 'Selected image path'}" 
+                                   value="${escapedUrl}"
+                                   ${readonlyAttr}
+                                   onchange="window.updateImagePreview(${window.imageCount}, this.value)">
+                            <button type="button" class="btn-remove-image" onclick="window.removeImage(${window.imageCount})" title="Remove image">
+                                ×
+                            </button>
+                        </div>
+                    `;
+                    
+                    container.appendChild(inputWrapper);
+                    const currentIndex = window.imageCount;
+                    window.imageCount++;
+                    
+                    if (window.updateAddButtonState) window.updateAddButtonState();
+                    
+                    // Hide placeholder if images are added
+                    const placeholder = document.getElementById('galleryPlaceholder');
+                    if (placeholder) placeholder.style.display = 'none';
+                    
+                    if (existingUrl) {
+                        // Use setTimeout to ensure DOM is ready
+                        setTimeout(function() {
+                            if (window.updateImagePreview) {
+                                window.updateImagePreview(currentIndex, existingUrl);
+                            }
+                        }, 50);
+                    }
+                };
+
+                // Remove Image (for gallery images)
+                window.removeImage = function(index) {
+                    const wrapper = document.getElementById('imageWrapper_' + index);
+                    const previewContainer = document.getElementById('imagePreviewContainer');
+                    const placeholder = document.getElementById('galleryPlaceholder');
+                    
+                    if (wrapper) {
+                        // Remove from selected files map if it exists
+                        if (window.selectedGalleryFiles && window.selectedGalleryFiles.has(index)) {
+                            window.selectedGalleryFiles.delete(index);
+                        }
+                        
+                        wrapper.remove();
+                        // Remove preview
+                        const preview = document.getElementById('imagePreview_' + index);
+                        if (preview) {
+                            preview.remove();
+                        }
+                        
+                        // Recalculate image count
+                        const allWrappers = document.querySelectorAll('.image-input-wrapper');
+                        window.imageCount = allWrappers.length;
+                        
+                        // Show placeholder if no images remain
+                        const remainingImages = previewContainer ? previewContainer.querySelectorAll('.image-preview-item') : [];
+                        if (remainingImages.length === 0 && placeholder) {
+                            placeholder.style.display = 'block';
+                        }
+                        
+                        if (window.updateAddButtonState) window.updateAddButtonState();
+                    }
+                };
+
+                // Update Image Preview (for gallery)
+                window.updateImagePreview = function(index, url) {
+                    console.log('updateImagePreview called with index:', index, 'url:', url);
+                    const previewContainer = document.getElementById('imagePreviewContainer');
+                    const placeholder = document.getElementById('galleryPlaceholder');
+                    
+                    if (!previewContainer) {
+                        console.error('Preview container not found!');
+                        return;
+                    }
+                    
+                    // Hide placeholder when first image is added - completely remove it
+                    if (placeholder) {
+                        placeholder.style.display = 'none';
+                        placeholder.style.visibility = 'hidden';
+                        placeholder.style.opacity = '0';
+                        placeholder.style.height = '0';
+                        placeholder.style.overflow = 'hidden';
+                        // Also remove it from DOM flow
+                        if (placeholder.parentNode) {
+                            placeholder.parentNode.removeChild(placeholder);
+                        }
+                    }
+                    
+                    if (!url || url.trim() === '') {
+                        const previewDiv = document.getElementById('imagePreview_' + index);
+                        if (previewDiv) {
+                            previewDiv.remove();
+                        }
+                        // Show placeholder if no images remain
+                        const remainingImages = previewContainer.querySelectorAll('.image-preview-item');
+                        if (remainingImages.length === 0 && placeholder) {
+                            placeholder.style.display = 'block';
+                        }
+                        return;
+                    }
+
+                    // Check if preview already exists, if not create it
+                    let previewDiv = document.getElementById('imagePreview_' + index);
+                    
+                    if (!previewDiv) {
+                        console.log('Creating new preview div for index:', index);
+                        previewDiv = document.createElement('div');
+                        previewDiv.className = 'image-preview-item';
+                        previewDiv.id = 'imagePreview_' + index;
+                        previewDiv.setAttribute('data-image-index', index);
+                        
+                        // Set initial styles before appending
+                        previewDiv.style.display = 'block';
+                        previewDiv.style.visibility = 'visible';
+                        previewDiv.style.opacity = '1';
+                        previewDiv.style.position = 'relative';
+                        previewDiv.style.width = '100%';
+                        previewDiv.style.height = '100%';
+                        previewDiv.style.minHeight = '150px';
+                        
+                        // Remove placeholder before adding first image
+                        if (placeholder && previewContainer.querySelectorAll('.image-preview-item').length === 0) {
+                            placeholder.remove();
+                        }
+                        
+                        previewContainer.appendChild(previewDiv);
+                        console.log('Preview div appended to container');
+                    } else {
+                        console.log('Preview div already exists for index:', index);
+                    }
+
+                    // Ensure container is set to grid display
+                    previewContainer.style.display = 'grid';
+                    previewContainer.style.gridTemplateColumns = 'repeat(auto-fill, minmax(150px, 1fr))';
+                    previewContainer.style.gap = '10px';
+                    previewContainer.style.visibility = 'visible';
+
+                    // Update the preview with the image - use innerHTML for immediate display
+                    const escapedUrl = url.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+                    console.log('Setting innerHTML for preview div index:', index, 'with URL:', escapedUrl);
+                    previewDiv.innerHTML = `
+                        <img src="${escapedUrl}" alt="Gallery Image ${index + 1}" style="width: 100%; height: 100%; object-fit: cover; display: block;" onerror="console.error('Image load error for:', '${escapedUrl}'); this.parentElement.innerHTML='<div style=\'padding: 10px; text-align: center; color: #dc3545;\'>Invalid image: ${escapedUrl}</div>'">
+                        <button type="button" class="btn-remove-preview" onclick="window.removeImage(${index})" title="Remove image">×</button>
+                    `;
+                    
+                    // Ensure the preview is visible with proper z-index and positioning
+                    previewDiv.style.display = 'block';
+                    previewDiv.style.visibility = 'visible';
+                    previewDiv.style.opacity = '1';
+                    previewDiv.style.position = 'relative';
+                    previewDiv.style.zIndex = '10';
+                    previewDiv.style.width = '100%';
+                    previewDiv.style.height = '100%';
+                    previewDiv.style.minHeight = '150px';
+                    previewDiv.style.aspectRatio = '1';
+                    
+                    // Ensure container is set to grid display and visible
+                    if (previewContainer) {
+                        previewContainer.style.display = 'grid';
+                        previewContainer.style.gridTemplateColumns = 'repeat(auto-fill, minmax(150px, 1fr))';
+                        previewContainer.style.gap = '10px';
+                        previewContainer.style.visibility = 'visible';
+                        previewContainer.style.opacity = '1';
+                        previewContainer.style.minHeight = '150px';
+                        previewContainer.style.padding = '15px';
+                        
+                        // Force reflow to ensure styles are applied
+                        previewContainer.offsetHeight;
+                    }
+                    
+                    // Force reflow on preview div
+                    previewDiv.offsetHeight;
+                    
+                    console.log('Preview div created/updated successfully:', previewDiv.id, 'URL:', url);
+                    console.log('Preview div computed styles - display:', window.getComputedStyle(previewDiv).display, 'visibility:', window.getComputedStyle(previewDiv).visibility);
+                    console.log('Container computed styles - display:', previewContainer ? window.getComputedStyle(previewContainer).display : 'N/A');
+                    console.log('Preview container children count:', previewContainer ? previewContainer.children.length : 0);
+                };
+
+                // Update Add Button State
+                window.updateAddButtonState = function() {
+                    const addBtn = document.getElementById('addImageBtn');
+                    if (!addBtn) return;
+                    const currentCount = document.querySelectorAll('.image-input-wrapper').length;
+                    if (currentCount >= window.maxImages) {
+                        addBtn.disabled = true;
+                        addBtn.style.opacity = '0.5';
+                        addBtn.style.cursor = 'not-allowed';
+                    } else {
+                        addBtn.disabled = false;
+                        addBtn.style.opacity = '1';
+                        addBtn.style.cursor = 'pointer';
+                    }
+                };
+
+                // Remove Main Image
+                window.removeMainImage = function() {
+                    const mainImageFileInput = document.getElementById('mainImageFile');
+                    const container = document.getElementById('mainImageInputContainer');
+                    const previewImg = document.getElementById('mainPreviewImg');
+                    const imagePreview = document.getElementById('mainImagePreview');
+                    
+                    // Clear file input
+                    if (mainImageFileInput) {
+                        mainImageFileInput.value = '';
+                    }
+                    
+                    // Remove the input wrapper
+                    if (container) {
+                        container.innerHTML = '';
+                    }
+                    
+                    // Clear stored file
+                    window.mainImageFile = null;
+                    
+                    // Hide preview
+                    if (previewImg) previewImg.style.display = 'none';
+                    if (imagePreview) imagePreview.style.display = 'none';
+                };
+
+                // Preview Main Image
+                window.previewMainImage = function(url) {
+                    const previewImg = document.getElementById('mainPreviewImg');
+                    const noPreview = document.getElementById('noMainPreview');
+                    const imagePreview = document.getElementById('mainImagePreview');
+                    
+                    if (url && url.trim() !== '') {
+                        const isUrl = url.startsWith('http://') || url.startsWith('https://') || url.startsWith('/');
+                        
+                        if (isUrl) {
+                            previewImg.src = url;
+                            previewImg.style.display = 'block';
+                            if (noPreview) noPreview.style.display = 'none';
+                            if (imagePreview) imagePreview.style.display = 'block';
+                            
+                            previewImg.onerror = function() {
+                                previewImg.style.display = 'none';
+                                if (noPreview) noPreview.style.display = 'block';
+                            };
+                        } else {
+                            previewImg.style.display = 'none';
+                            if (noPreview) noPreview.style.display = 'none';
+                            if (imagePreview) imagePreview.style.display = 'none';
+                        }
+                    } else {
+                        if (previewImg) previewImg.style.display = 'none';
+                        if (noPreview) noPreview.style.display = 'none';
+                        if (imagePreview) imagePreview.style.display = 'none';
+                    }
+                };
+            })();
+        </script>
+        <div class="page-header">
+            <h1 th:text="${category.id != null} ? 'Edit Category' : 'Add Category'"></h1>
+            <a th:href="@{/admin/categories}" class="btn btn-secondary">Back to Categories</a>
+        </div>
+
+        <!-- Error Message -->
+        <div th:if="${errorMessage}" class="alert alert-error" style="background-color: #f8d7da; color: #721c24; padding: 15px; margin: 20px 0; border: 1px solid #f5c6cb; border-radius: 4px;">
+            <strong>Error:</strong> <span th:text="${errorMessage}"></span>
+        </div>
+
+        <!-- Success Message -->
+        <div th:if="${successMessage}" class="alert alert-success" style="background-color: #d4edda; color: #155724; padding: 15px; margin: 20px 0; border: 1px solid #c3e6cb; border-radius: 4px;">
+            <strong>Success:</strong> <span th:text="${successMessage}"></span>
+        </div>
+
+        <form th:action="${category.id != null} ? @{/admin/categories/{id}(id=${category.id})} : @{/admin/categories}" 
+              th:object="${category}" method="post" id="categoryForm" onsubmit="return window.validateCategoryForm()">
+            
+            <div class="form-two-sections">
+                <!-- First Section (Left) -->
+                <div class="form-section">
+                    <h2>Category Information</h2>
+                    
+                    <div class="form-group">
+                        <label for="name">Name <span class="required">*</span></label>
+                        <input type="text" id="name" th:field="*{name}" required placeholder="Enter category name">
+                        <span class="error-message" id="nameError"></span>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="title">Title</label>
+                        <input type="text" id="title" th:field="*{title}" placeholder="Enter category title (used for search in product screen)">
+                        <small class="form-hint">This title will be used for searching categories in the product screen</small>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="description">Description</label>
+                        <textarea id="description" th:field="*{description}" rows="4" placeholder="Enter category description"></textarea>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="mainImage">Main Image</label>
+                        <div class="file-upload-wrapper">
+                            <input type="file" id="mainImageFile" name="mainImageFile" accept="image/*,.webp" style="display: none;" onchange="window.handleMainImageFileSelect(this)">
+                            <!-- Hidden input - main image is uploaded via AJAX, URL stored in mainImage field -->
+                            <div style="display: flex; gap: 10px; margin-bottom: 15px;">
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('mainImageFile').click()">
+                                    <span>📷 Choose Image</span>
+                                </button>
+                            </div>
+                            <div id="mainImageInputContainer">
+                                <!-- Render existing main image path from database if editing -->
+                                <div th:if="${category.mainImage != null and !category.mainImage.empty}" class="image-input-wrapper" id="mainImageWrapper">
+                                    <div class="image-input-group">
+                                        <input type="text" 
+                                               id="mainImage" 
+                                               name="mainImage" 
+                                               class="image-url-input" 
+                                               th:value="${category.mainImage}"
+                                               readonly
+                                               style="background-color: #f8f9fa;">
+                                        <button type="button" class="btn-remove-image" onclick="window.removeMainImage()" title="Remove image">
+                                            ×
+                                        </button>
+                                    </div>
+                                </div>
+                                <!-- Main image input will be added here when file is selected -->
+                            </div>
+                            <div id="mainImagePreview" class="image-preview">
+                                <img id="mainPreviewImg" th:if="${category.mainImage != null and !category.mainImage.empty}" th:src="${category.mainImage}" alt="Main Image Preview" style="max-width: 100%; max-height: 300px; display: block;">
+                                <span id="noMainPreview" th:unless="${category.mainImage != null and !category.mainImage.empty}" style="display: none;">No image preview available</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="sku">SKU <span class="required">*</span></label>
+                        <input type="text" id="sku" th:field="*{sku}" required placeholder="Enter SKU">
+                        <span class="error-message" id="skuError"></span>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="quantity">Quantity <span class="required">*</span></label>
+                        <input type="number" id="quantity" th:field="*{quantity}" min="0" required placeholder="Enter quantity">
+                        <span class="error-message" id="quantityError"></span>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="price">Price <span class="required">*</span></label>
+                        <input type="number" id="price" th:field="*{price}" step="0.01" min="0" required placeholder="Enter price" onchange="window.calculateOfferedPrice()">
+                        <span class="error-message" id="priceError"></span>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="offeredPercentage">Offered Percentage</label>
+                        <input type="number" id="offeredPercentage" th:field="*{offeredPercentage}" step="0.01" min="0" max="100" placeholder="Enter discount percentage" onchange="window.calculateOfferedPrice()">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="offeredPrice">Offered Price (Calculated)</label>
+                        <input type="number" id="offeredPrice" th:field="*{offeredPrice}" step="0.01" readonly placeholder="Will be calculated automatically">
+                        <small class="form-hint">Automatically calculated based on price and percentage</small>
+                    </div>
+                </div>
+
+                <!-- Second Section (Right) -->
+                <div class="form-section">
+                    <h2>Category Settings</h2>
+                    
+                    <div class="form-group">
+                        <label for="stockAvailability">Stock Availability</label>
+                        <div class="radio-group">
+                            <label class="radio-label">
+                                <input type="radio" th:field="*{stockAvailability}" th:value="true" name="stockAvailability">
+                                <span>Yes</span>
+                            </label>
+                            <label class="radio-label">
+                                <input type="radio" th:field="*{stockAvailability}" th:value="false" name="stockAvailability">
+                                <span>No</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="status">Status <span class="required">*</span></label>
+                        <div class="radio-group">
+                            <label class="radio-label">
+                                <input type="radio" th:field="*{status}" th:value="'Active'" name="status" required>
+                                <span>Active</span>
+                            </label>
+                            <label class="radio-label">
+                                <input type="radio" th:field="*{status}" th:value="'Inactive'" name="status" required>
+                                <span>Inactive</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="attributeId">Attribute</label>
+                        <select id="attributeId" name="attributeId">
+                            <option value="">-- Select Attribute --</option>
+                            <option th:each="a : ${allAttributes}"
+                                    th:value="${a.id}"
+                                    th:text="${a.name}"
+                                    th:selected="${category.attribute != null and category.attribute.id == a.id}">
+                            </option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="images">Images <span class="required">*</span></label>
+                        <div class="image-upload-container">
+                            <div class="image-instructions">
+                                <p><strong>Image Instructions:</strong></p>
+                                <ul>
+                                    <li>Minimum 1 image required, Maximum 10 images allowed</li>
+                                    <li>Recommended size: 800x800px or larger</li>
+                                    <li>Supported formats: JPG, PNG, GIF, WEBP</li>
+                                    <li>You can upload images from your system or enter image URLs</li>
+                                    <li>You can add, remove, and reorder images</li>
+                                </ul>
+                            </div>
+                            <div style="display: flex; gap: 10px; margin-bottom: 15px;">
+                                <input type="file" id="galleryImageFiles" name="galleryImageFiles" accept="image/*,.webp" multiple style="display: none;" onchange="window.handleGalleryImageFilesSelect(this)">
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('galleryImageFiles').click()">
+                                    <span>📷 Choose Images from System</span>
+                                </button>
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="window.addImageInput()" id="addImageBtn">
+                                    <span>+ Add Image URL</span>
+                                </button>
+                            </div>
+                            <!-- Hidden input to store uploaded image URLs (files are uploaded via AJAX) -->
+                            <input type="hidden" name="galleryImageFiles" value="">
+                            <!-- Set existing images in global variable for JavaScript -->
+                            <script th:inline="javascript" type="text/javascript">
+                                // Try multiple ways to get images; fallback to [] to avoid type access issues
+                                var imagesFromCategory = /*[[${category.images}]]*/ [];
+                                var imagesFromModel = /*[[${categoryImages}]]*/ [];
+                                if (!Array.isArray(imagesFromCategory)) { imagesFromCategory = []; }
+                                if (!Array.isArray(imagesFromModel)) { imagesFromModel = []; }
+                                window.existingCategoryImages = (imagesFromCategory && imagesFromCategory.length > 0) ? imagesFromCategory : imagesFromModel;
+                                console.log('Images from category:', imagesFromCategory);
+                                console.log('Images from model:', imagesFromModel);
+                                console.log('Final existingCategoryImages:', window.existingCategoryImages);
+                            </script>
+                            <div id="imageInputsContainer" style="margin-bottom: 15px;">
+                                <!-- Image inputs will be added here dynamically -->
+                                <!-- Render existing images from database directly in HTML -->
+                                <div th:if="${category.images != null and !category.images.empty}" th:each="img, iterStat : ${category.images}">
+                                    <div class="image-input-wrapper" th:id="'imageWrapper_' + ${iterStat.index}">
+                                        <div class="image-input-group">
+                                            <input type="text" 
+                                                   th:id="'imageUrl_' + ${iterStat.index}" 
+                                                   name="imageUrls" 
+                                                   class="image-url-input" 
+                                                   th:value="${img}"
+                                                   readonly
+                                                   style="background-color: #f8f9fa;">
+                                            <button type="button" class="btn-remove-image" th:onclick="'window.removeImage(' + ${iterStat.index} + ')'" title="Remove image">
+                                                ×
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="imagePreviewContainer" class="image-gallery" style="min-height: 150px; padding: 15px; background-color: #f8f9fa; border-radius: 4px; border: 1px solid #e9ecef; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px;">
+                                <!-- Render existing images from database directly -->
+                                <div th:if="${category.images != null and !category.images.empty}" th:each="img, iterStat : ${category.images}">
+                                    <div class="image-preview-item" th:id="'imagePreview_' + ${iterStat.index}" style="position: relative; border: 2px solid #dee2e6; border-radius: 8px; overflow: hidden; background-color: #fff; aspect-ratio: 1;">
+                                        <img th:src="${img}" th:alt="'Gallery Image ' + ${iterStat.index + 1}" style="width: 100%; height: 100%; object-fit: cover; display: block;" 
+                                             onerror="this.parentElement.innerHTML='<div style=\'padding: 10px; text-align: center; color: #dc3545;\'>Invalid image</div>'">
+                                        <button type="button" class="btn-remove-preview" th:onclick="'window.removeImage(' + ${iterStat.index} + ')'" title="Remove image" style="position: absolute; top: 5px; right: 5px; background-color: rgba(220, 53, 69, 0.9); color: white; border: none; border-radius: 50%; width: 25px; height: 25px; cursor: pointer; font-size: 16px; line-height: 1;">×</button>
+                                    </div>
+                                </div>
+                                <!-- Placeholder (only shown if no images) -->
+                                <div id="galleryPlaceholder" th:if="${category.images == null or category.images.empty}" style="grid-column: 1 / -1; color: #6c757d; font-size: 14px; text-align: center; padding: 20px; display: block;">
+                                    <em>Uploaded images will appear here in gallery format</em>
+                                </div>
+                            </div>
+                            <span class="error-message" id="imagesError"></span>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="video">Video (Optional)</label>
+                        <input type="text" id="video" th:field="*{video}" placeholder="Enter video URL (YouTube, Vimeo, etc.)" onchange="window.previewVideo(this.value)">
+                        <div id="videoPreview" class="video-preview" style="display: none;">
+                            <video id="previewVideo" controls style="max-width: 100%; max-height: 300px; display: none;">
+                                Your browser does not support the video tag.
+                            </video>
+                            <div id="videoEmbed" style="display: none;"></div>
+                            <span id="noVideoPreview" style="display: none;">Video preview not available</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Save Category</button>
+                <a th:href="@{/admin/categories}" class="btn btn-secondary">Cancel</a>
+            </div>
+        </form>
+    </div>
+
+    <script>
+        // Additional functions that need DOM to be ready
+
+        // Initialize with existing images if editing
+        document.addEventListener('DOMContentLoaded', function() {
+            console.log('=== DOMContentLoaded - Initializing ===');
+            
+            // Count existing image inputs that were rendered server-side
+            const existingInputs = document.querySelectorAll('#imageInputsContainer .image-input-wrapper');
+            const existingPreviews = document.querySelectorAll('#imagePreviewContainer .image-preview-item');
+            
+            console.log('Existing inputs found (server-rendered):', existingInputs.length);
+            console.log('Existing previews found (server-rendered):', existingPreviews.length);
+            
+            // Set imageCount to match the number of existing images
+            window.imageCount = existingInputs.length;
+            console.log('imageCount initialized to:', window.imageCount);
+            
+            // Hide placeholder if images exist
+            const placeholder = document.getElementById('galleryPlaceholder');
+            if (existingPreviews.length > 0 && placeholder) {
+                placeholder.style.display = 'none';
+                console.log('Placeholder hidden because images exist');
+            }
+            
+            // Ensure preview container is visible
+            const previewContainer = document.getElementById('imagePreviewContainer');
+            if (previewContainer) {
+                if (existingPreviews.length > 0) {
+                    previewContainer.style.display = 'grid';
+                    previewContainer.style.gridTemplateColumns = 'repeat(auto-fill, minmax(150px, 1fr))';
+                    previewContainer.style.gap = '10px';
+                    previewContainer.style.visibility = 'visible';
+                    console.log('Preview container set to grid display with', existingPreviews.length, 'images');
+                } else {
+                    // Show placeholder if no images
+                    if (placeholder) {
+                        placeholder.style.display = 'block';
+                    }
+                }
+            }
+            
+            // Update add button state
+            if (window.updateAddButtonState) {
+                window.updateAddButtonState();
+            }
+            
+            console.log('Initialization complete');
+            
+            // OLD CODE BELOW - keeping for reference but images are now server-rendered
+            return; // Exit early since images are server-rendered
+            
+            // Variables are already initialized in the top IIFE, but reset for this page load
+            window.imageCount = 0;
+            
+            // Get existing images from global variable set by Thymeleaf
+            var existingImages = window.existingCategoryImages || [];
+            
+            console.log('Raw existingCategoryImages:', window.existingCategoryImages);
+            console.log('Type:', typeof window.existingCategoryImages);
+            
+            // Ensure it's an array
+            if (!Array.isArray(existingImages)) {
+                if (typeof existingImages === 'string') {
+                    existingImages = existingImages.split(',').filter(function(url) {
+                        return url && url.trim() !== '';
+                    }).map(function(url) {
+                        return url.trim();
+                    });
+                } else if (existingImages && existingImages.length !== undefined) {
+                    // Convert array-like to array
+                    existingImages = Array.from(existingImages);
+                } else {
+                    existingImages = [];
+                }
+            }
+            
+            const placeholder = document.getElementById('galleryPlaceholder');
+            const previewContainer = document.getElementById('imagePreviewContainer');
+            
+            console.log('Final existingImages array:', existingImages);
+            console.log('Array length:', existingImages.length);
+            console.log('Functions available - addImageInput:', typeof window.addImageInput, 'updateImagePreview:', typeof window.updateImagePreview);
+            
+            // Ensure preview container is set to grid display
+            if (previewContainer) {
+                previewContainer.style.display = 'grid';
+                previewContainer.style.gridTemplateColumns = 'repeat(auto-fill, minmax(150px, 1fr))';
+                previewContainer.style.gap = '10px';
+                previewContainer.style.visibility = 'visible';
+                console.log('Preview container initialized');
+            } else {
+                console.error('Preview container NOT FOUND!');
+            }
+            
+            if (existingImages && Array.isArray(existingImages) && existingImages.length > 0) {
+                console.log('=== Loading ' + existingImages.length + ' images ===');
+                
+                // Remove placeholder immediately before adding images
+                if (placeholder) {
+                    console.log('Removing placeholder before loading images');
+                    placeholder.remove(); // Remove from DOM completely
+                }
+                
+                // Ensure container is visible and set to grid
+                if (previewContainer) {
+                    previewContainer.style.display = 'grid';
+                    previewContainer.style.gridTemplateColumns = 'repeat(auto-fill, minmax(150px, 1fr))';
+                    previewContainer.style.gap = '10px';
+                    previewContainer.style.visibility = 'visible';
+                    previewContainer.style.opacity = '1';
+                    previewContainer.style.minHeight = '150px';
+                    previewContainer.style.padding = '15px';
+                    console.log('Preview container initialized and visible');
+                }
+                
+                // Load existing images - process them one by one with proper delays
+                existingImages.forEach(function(imageUrl, idx) {
+                    const url = String(imageUrl || '').trim();
+                    if (url !== '') {
+                        console.log('Scheduling image ' + (idx + 1) + ':', url);
+                        
+                        // Use closure to capture the URL and index
+                        (function(imageUrl, imageIndex) {
+                            setTimeout(function() {
+                                console.log('=== Processing image ' + (imageIndex + 1) + ' ===');
+                                console.log('URL:', imageUrl);
+                                console.log('Current imageCount before addImageInput:', window.imageCount);
+                                
+                                // Verify functions exist
+                                if (!window.addImageInput || typeof window.addImageInput !== 'function') {
+                                    console.error('CRITICAL: addImageInput function not available!');
+                                    return;
+                                }
+                                
+                                if (!window.updateImagePreview || typeof window.updateImagePreview !== 'function') {
+                                    console.error('CRITICAL: updateImagePreview function not available!');
+                                    return;
+                                }
+                                
+                                // Capture index before calling addImageInput (it increments imageCount)
+                                const currentIndex = window.imageCount;
+                                console.log('Will use index:', currentIndex, 'for URL:', imageUrl);
+                                
+                                // Call addImageInput to create the input field
+                                try {
+                                    window.addImageInput(imageUrl);
+                                    console.log('addImageInput called successfully, new imageCount:', window.imageCount);
+                                } catch (e) {
+                                    console.error('Error calling addImageInput:', e);
+                                    return;
+                                }
+                                
+                                // Force update preview immediately and also with delay
+                                // First, try immediately
+                                try {
+                                    console.log('Calling updateImagePreview immediately for index:', currentIndex, 'URL:', imageUrl);
+                                    window.updateImagePreview(currentIndex, imageUrl);
+                                } catch (e) {
+                                    console.error('Error calling updateImagePreview immediately:', e);
+                                }
+                                
+                                // Also call with delay to ensure DOM is ready
+                                setTimeout(function() {
+                                    console.log('Calling updateImagePreview (delayed) for index:', currentIndex, 'URL:', imageUrl);
+                                    try {
+                                        window.updateImagePreview(currentIndex, imageUrl);
+                                        
+                                        // Verify the preview was created
+                                        setTimeout(function() {
+                                            const previewDiv = document.getElementById('imagePreview_' + currentIndex);
+                                            const previewImg = previewDiv ? previewDiv.querySelector('img') : null;
+                                            const previewContainer = document.getElementById('imagePreviewContainer');
+                                            
+                                            if (previewDiv && previewImg) {
+                                                console.log('✓ Preview created successfully for index:', currentIndex);
+                                                console.log('  Preview div ID:', previewDiv.id);
+                                                console.log('  Image src:', previewImg.src);
+                                                console.log('  Preview div display:', window.getComputedStyle(previewDiv).display);
+                                                console.log('  Preview div visibility:', window.getComputedStyle(previewDiv).visibility);
+                                                console.log('  Preview container display:', previewContainer ? window.getComputedStyle(previewContainer).display : 'N/A');
+                                            } else {
+                                                console.error('✗ Preview NOT created for index:', currentIndex);
+                                                console.error('  Preview div:', previewDiv);
+                                                console.error('  Preview img:', previewImg);
+                                                console.error('  Preview container:', previewContainer);
+                                                
+                                                // Try to create preview manually
+                                                if (previewContainer && !previewDiv) {
+                                                    console.log('Attempting to create preview manually...');
+                                                    window.updateImagePreview(currentIndex, imageUrl);
+                                                }
+                                            }
+                                        }, 300);
+                                    } catch (e) {
+                                        console.error('Error calling updateImagePreview (delayed):', e);
+                                    }
+                                }, 1000); // Increased delay to ensure DOM is ready
+                                
+                                // Verify functions exist
+                                if (!window.addImageInput) {
+                                    console.error('ERROR: window.addImageInput is not defined!');
+                                    return;
+                                }
+                                if (!window.updateImagePreview) {
+                                    console.error('ERROR: window.updateImagePreview is not defined!');
+                                    return;
+                                }
+                                
+                                // Capture index before addImageInput increments it
+                                const currentIndex = window.imageCount;
+                                console.log('Will use index:', currentIndex);
+                                
+                                // Add the input field first
+                                try {
+                                    window.addImageInput(imageUrl);
+                                    console.log('addImageInput called successfully, new imageCount:', window.imageCount);
+                                } catch (e) {
+                                    console.error('Error calling addImageInput:', e);
+                                    return;
+                                }
+                                
+                                // Force update preview with a longer delay to ensure everything is ready
+                                setTimeout(function() {
+                                    console.log('Calling updateImagePreview for index:', currentIndex, 'URL:', imageUrl);
+                                    try {
+                                        window.updateImagePreview(currentIndex, imageUrl);
+                                        
+                                        // Verify the preview was created
+                                        setTimeout(function() {
+                                            const previewDiv = document.getElementById('imagePreview_' + currentIndex);
+                                            const inputWrapper = document.getElementById('imageWrapper_' + currentIndex);
+                                            console.log('Verification - Preview div exists:', !!previewDiv, 'Input wrapper exists:', !!inputWrapper);
+                                            if (previewDiv) {
+                                                console.log('Preview div ID:', previewDiv.id);
+                                                console.log('Preview div innerHTML length:', previewDiv.innerHTML.length);
+                                                const img = previewDiv.querySelector('img');
+                                                console.log('Image element in preview:', !!img);
+                                                if (img) {
+                                                    console.log('Image src:', img.src);
+                                                }
+                                            } else {
+                                                console.error('CRITICAL: Preview div NOT created for index:', currentIndex);
+                                            }
+                                        }, 200);
+                                    } catch (e) {
+                                        console.error('Error calling updateImagePreview:', e);
+                                    }
+                                }, 800); // Longer delay to ensure DOM is ready
+                            }, imageIndex * 400); // Stagger by 400ms per image
+                        })(url, idx);
+                    }
+                });
+            } else {
+                console.log('No existing images found - showing placeholder');
+                if (placeholder) {
+                    placeholder.style.display = 'block';
+                }
+            }
+            
+            // Preview existing video if available
+            const existingVideo = /*[[${category.video != null ? category.video : ''}]]*/ '';
+            if (existingVideo && existingVideo.trim() !== '') {
+                if (window.previewVideo) window.previewVideo(existingVideo);
+            }
+            
+            // Preview existing main image if available (already rendered server-side, just ensure preview is shown)
+            const existingMainImage = /*[[${category.mainImage != null ? category.mainImage : ''}]]*/ '';
+            const mainPreviewImg = document.getElementById('mainPreviewImg');
+            const mainImagePreview = document.getElementById('mainImagePreview');
+            
+            if (existingMainImage && existingMainImage.trim() !== '') {
+                console.log('Main image found:', existingMainImage);
+                // Main image input is already rendered server-side, just ensure preview is visible
+                if (mainPreviewImg && mainImagePreview) {
+                    mainPreviewImg.src = existingMainImage;
+                    mainPreviewImg.style.display = 'block';
+                    mainImagePreview.style.display = 'block';
+                    console.log('Main image preview displayed');
+                }
+            } else {
+                console.log('No main image found');
+                if (mainPreviewImg) mainPreviewImg.style.display = 'none';
+                if (mainImagePreview) mainImagePreview.style.display = 'none';
+            }
+        });
+
+        // removeMainImage and previewMainImage are now defined in the IIFE at the top
+
+
+        // Duplicate functions removed - they are now defined in the IIFE at the top
+
+        window.calculateOfferedPrice = function() {
+            const price = parseFloat(document.getElementById('price').value) || 0;
+            const percentage = parseFloat(document.getElementById('offeredPercentage').value) || 0;
+            
+            if (price > 0 && percentage > 0) {
+                const discount = price * (percentage / 100);
+                const offeredPrice = price - discount;
+                document.getElementById('offeredPrice').value = offeredPrice.toFixed(2);
+            } else {
+                document.getElementById('offeredPrice').value = '';
+            }
+        }
+
+        window.previewVideo = function(url) {
+            const videoPreview = document.getElementById('videoPreview');
+            const previewVideo = document.getElementById('previewVideo');
+            const videoEmbed = document.getElementById('videoEmbed');
+            const noVideoPreview = document.getElementById('noVideoPreview');
+            
+            if (!url || url.trim() === '') {
+                videoPreview.style.display = 'none';
+                return;
+            }
+
+            videoPreview.style.display = 'block';
+            
+            // Check if it's a YouTube URL
+            const youtubeRegex = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/;
+            const youtubeMatch = url.match(youtubeRegex);
+            
+            // Check if it's a Vimeo URL
+            const vimeoRegex = /vimeo\.com\/(?:.*\/)?(\d+)/;
+            const vimeoMatch = url.match(vimeoRegex);
+            
+            if (youtubeMatch) {
+                const videoId = youtubeMatch[1];
+                videoEmbed.innerHTML = `<iframe width="100%" height="300" src="https://www.youtube.com/embed/${videoId}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+                videoEmbed.style.display = 'block';
+                previewVideo.style.display = 'none';
+                noVideoPreview.style.display = 'none';
+            } else if (vimeoMatch) {
+                const videoId = vimeoMatch[1];
+                videoEmbed.innerHTML = `<iframe src="https://player.vimeo.com/video/${videoId}" width="100%" height="300" frameborder="0" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>`;
+                videoEmbed.style.display = 'block';
+                previewVideo.style.display = 'none';
+                noVideoPreview.style.display = 'none';
+            } else {
+                // Try as direct video URL
+                previewVideo.src = url;
+                previewVideo.style.display = 'block';
+                videoEmbed.style.display = 'none';
+                noVideoPreview.style.display = 'none';
+                
+                previewVideo.onerror = function() {
+                    previewVideo.style.display = 'none';
+                    noVideoPreview.style.display = 'block';
+                    videoEmbed.style.display = 'none';
+                };
+            }
+        }
+
+        window.validateCategoryForm = function() {
+            let isValid = true;
+            
+            // Validate name
+            const name = document.getElementById('name');
+            if (name && !name.value.trim()) {
+                const nameError = document.getElementById('nameError');
+                if (nameError) nameError.textContent = 'Name is required';
+                isValid = false;
+            } else {
+                const nameError = document.getElementById('nameError');
+                if (nameError) nameError.textContent = '';
+            }
+
+            // Validate SKU
+            const sku = document.getElementById('sku');
+            if (sku && !sku.value.trim()) {
+                const skuError = document.getElementById('skuError');
+                if (skuError) skuError.textContent = 'SKU is required';
+                isValid = false;
+            } else {
+                const skuError = document.getElementById('skuError');
+                if (skuError) skuError.textContent = '';
+            }
+
+            // Validate quantity
+            const quantity = document.getElementById('quantity');
+            if (quantity && (!quantity.value || parseInt(quantity.value) < 0)) {
+                const quantityError = document.getElementById('quantityError');
+                if (quantityError) quantityError.textContent = 'Quantity is required and must be 0 or greater';
+                isValid = false;
+            } else {
+                const quantityError = document.getElementById('quantityError');
+                if (quantityError) quantityError.textContent = '';
+            }
+
+            // Validate price
+            const price = document.getElementById('price');
+            if (price && (!price.value || parseFloat(price.value) < 0)) {
+                const priceError = document.getElementById('priceError');
+                if (priceError) priceError.textContent = 'Price is required and must be 0 or greater';
+                isValid = false;
+            } else {
+                const priceError = document.getElementById('priceError');
+                if (priceError) priceError.textContent = '';
+            }
+
+            // Validate images (minimum 1 required)
+            const imageInputs = document.querySelectorAll('input[name="imageUrls"]');
+            const filledImages = Array.from(imageInputs).filter(input => input.value && input.value.trim() !== '');
+            
+            if (filledImages.length < window.minImages) {
+                const imagesError = document.getElementById('imagesError');
+                if (imagesError) imagesError.textContent = 'At least ' + window.minImages + ' image is required';
+                isValid = false;
+            } else if (filledImages.length > window.maxImages) {
+                const imagesError = document.getElementById('imagesError');
+                if (imagesError) imagesError.textContent = 'Maximum ' + window.maxImages + ' images allowed';
+                isValid = false;
+            } else {
+                const imagesError = document.getElementById('imagesError');
+                if (imagesError) imagesError.textContent = '';
+            }
+
+            return isValid;
+        }
+
+        window.prepareFormData = function() {
+            // Create a DataTransfer object to add files to the file input
+            const galleryFileInput = document.getElementById('galleryImageFiles');
+            if (galleryFileInput && window.selectedGalleryFiles && window.selectedGalleryFiles.size > 0) {
+                // Create a new FileList with selected files
+                const dt = new DataTransfer();
+                
+                // Add files from the selectedGalleryFiles map
+                window.selectedGalleryFiles.forEach((file, index) => {
+                    dt.items.add(file);
+                });
+                
+                // Update the file input with the files
+                galleryFileInput.files = dt.files;
+            }
+            
+            return true;
+        }
+    </script>
+    </div>
+

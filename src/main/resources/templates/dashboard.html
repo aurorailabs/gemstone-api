@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: layout(~{::content})}">
+<body>
+    <div th:fragment="content">
+        <div class="page-header">
+            <h1>Dashboard</h1>
+        </div>
+
+        <!-- Statistics Cards -->
+        <div class="stats-container">
+            <div class="stat-card">
+                <div class="stat-icon">📦</div>
+                <div class="stat-content">
+                    <h3>Total Products</h3>
+                    <p class="stat-number" th:text="${totalProducts}">0</p>
+                </div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon">📁</div>
+                <div class="stat-content">
+                    <h3>Total Categories</h3>
+                    <p class="stat-number" th:text="${totalCategories}">0</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bar Chart Section -->
+        <div class="chart-container">
+            <h2>Category Stock Overview</h2>
+            <div class="chart-wrapper">
+                <canvas id="stockChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script th:inline="javascript">
+        /*<![CDATA[*/
+        const categoryData = /*[[${categoryStockMap}]]*/ {};
+        const maxStock = /*[[${maxStock}]]*/ 0;
+        const categories = /*[[${categories}]]*/ [];
+
+        const ctx = document.getElementById('stockChart').getContext('2d');
+        
+        const categoryNames = categories.map(cat => cat.name);
+        const stockValues = categories.map(cat => cat.stock != null ? cat.stock : 0);
+
+        new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: categoryNames,
+                datasets: [{
+                    label: 'Stock',
+                    data: stockValues,
+                    backgroundColor: 'rgba(74, 144, 226, 0.8)',
+                    borderColor: 'rgba(74, 144, 226, 1)',
+                    borderWidth: 1
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: true,
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        max: maxStock > 0 ? maxStock : 100,
+                        ticks: {
+                            stepSize: maxStock > 10 ? Math.ceil(maxStock / 10) : 1
+                        },
+                        title: {
+                            display: true,
+                            text: 'Stock Quantity'
+                        }
+                    },
+                    x: {
+                        title: {
+                            display: true,
+                            text: 'Categories'
+                        }
+                    }
+                },
+                plugins: {
+                    legend: {
+                        display: false
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                return 'Stock: ' + context.parsed.y;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        /*]]>*/
+    </script>
+</body>
+</html>
+

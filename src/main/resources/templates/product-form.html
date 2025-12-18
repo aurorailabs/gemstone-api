@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: layout(~{::content})}">
+<head>
+</head>
+<body>
+    <div th:fragment="content">
+        <script>
+            // Define ALL functions IMMEDIATELY in global scope - must be before HTML elements
+            // Product Image Upload Functions - EXACT SAME AS CATEGORY MAIN IMAGE
+            (function() {
+                window.productImageFile = null;
+
+                // Product Image File Select Handler - Upload immediately via AJAX (EXACT SAME AS CATEGORY MAIN IMAGE)
+                window.handleProductImageFileSelect = function(input) {
+                    if (input.files && input.files[0]) {
+                        const file = input.files[0];
+                        const container = document.getElementById('productImageInputContainer');
+                        const uploadButton = input.closest('.form-group').querySelector('button[onclick*="productImageFile"]');
+                        
+                        // Show loading state
+                        if (uploadButton) {
+                            uploadButton.disabled = true;
+                            uploadButton.innerHTML = '<span>⏳ Uploading...</span>';
+                        }
+                        
+                        // Upload immediately via AJAX
+                        const formData = new FormData();
+                        formData.append('images', file);
+                        formData.append('targetPath', 'products');
+                        
+                        fetch('/api/upload/images', {
+                            method: 'POST',
+                            body: formData,
+                            headers: {
+                                'X-Requested-With': 'XMLHttpRequest'
+                            }
+                        })
+                        .then((response) => {
+                            const contentType = response.headers.get('content-type');
+                            if (!contentType || !contentType.includes('application/json')) {
+                                throw new TypeError('Invalid response from server. Please try again.');
+                            }
+                            return response.json();
+                        })
+                        .then((response) => {
+                            if (response.error) {
+                                throw new Error(response.error.message || 'Upload failed');
+                            }
+                            
+                            const uploadedImages = response.data.files || [];
+                            if (uploadedImages.length > 0) {
+                                const imageUrl = uploadedImages[0].url;
+                                
+                                if (container) {
+                                    container.innerHTML = '';
+                                    
+                                    const escapedUrl = imageUrl.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+                                    const inputWrapper = document.createElement('div');
+                                    inputWrapper.className = 'image-input-wrapper';
+                                    inputWrapper.id = 'productImageWrapper';
+                                    inputWrapper.setAttribute('data-image-url', imageUrl);
+                                    
+                                    inputWrapper.innerHTML = `
+                                        <div class="image-input-group">
+                                            <input type="text" 
+                                                   id="image" 
+                                                   name="image" 
+                                                   class="image-url-input" 
+                                                   placeholder="Uploaded image URL" 
+                                                   value="${escapedUrl}"
+                                                   readonly
+                                                   style="background-color: #f8f9fa;">
+                                            <button type="button" class="btn-remove-image" onclick="window.removeProductImage()" title="Remove image">
+                                                ×
+                                            </button>
+                                        </div>
+                                    `;
+                                    
+                                    container.appendChild(inputWrapper);
+                                }
+                                
+                                // Preview the uploaded image
+                                const previewImg = document.getElementById('productPreviewImg');
+                                const noPreview = document.getElementById('noProductPreview');
+                                const imagePreview = document.getElementById('productImagePreview');
+                                
+                                if (previewImg && imagePreview) {
+                                    previewImg.src = imageUrl;
+                                    previewImg.style.display = 'block';
+                                    if (noPreview) noPreview.style.display = 'none';
+                                    imagePreview.style.display = 'block';
+                                }
+                            }
+                        })
+                        .catch((error) => {
+                            console.error('Upload error:', error);
+                            alert('Error uploading image: ' + error.message);
+                        })
+                        .finally(() => {
+                            // Reset file input
+                            input.value = '';
+                            
+                            // Restore button state
+                            if (uploadButton) {
+                                uploadButton.disabled = false;
+                                uploadButton.innerHTML = '<span>📷 Choose Image</span>';
+                            }
+                        });
+                    }
+                };
+
+                // Remove Product Image (EXACT SAME AS CATEGORY MAIN IMAGE)
+                window.removeProductImage = function() {
+                    const productImageFileInput = document.getElementById('productImageFile');
+                    const container = document.getElementById('productImageInputContainer');
+                    const previewImg = document.getElementById('productPreviewImg');
+                    const imagePreview = document.getElementById('productImagePreview');
+                    
+                    if (productImageFileInput) productImageFileInput.value = '';
+                    if (container) container.innerHTML = '';
+                    window.productImageFile = null;
+                    if (previewImg) previewImg.style.display = 'none';
+                    if (imagePreview) imagePreview.style.display = 'none';
+                };
+
+                // Preview Product Image (EXACT SAME AS CATEGORY MAIN IMAGE)
+                window.previewProductImage = function(url) {
+                    const previewImg = document.getElementById('productPreviewImg');
+                    const noPreview = document.getElementById('noProductPreview');
+                    const imagePreview = document.getElementById('productImagePreview');
+                    
+                    if (url && url.trim() !== '') {
+                        previewImg.src = url;
+                        previewImg.style.display = 'block';
+                        if (noPreview) noPreview.style.display = 'none';
+                        imagePreview.style.display = 'block';
+                        
+                        previewImg.onerror = function() {
+                            previewImg.style.display = 'none';
+                            if (noPreview) noPreview.style.display = 'block';
+                        };
+                    } else {
+                        if (previewImg) previewImg.style.display = 'none';
+                        if (noPreview) noPreview.style.display = 'none';
+                        if (imagePreview) imagePreview.style.display = 'none';
+                    }
+                };
+            })();
+        </script>
+        <div class="page-header">
+            <h1 th:text="${product.id != null} ? 'Edit Product' : 'Add Product'"></h1>
+            <a th:href="@{/admin/products}" class="btn btn-secondary">Back to Products</a>
+        </div>
+
+        <form th:action="${product.id != null} ? @{/admin/products/{id}(id=${product.id})} : @{/admin/products}" 
+              th:object="${product}" method="post" id="productForm" onsubmit="return validateForm()">
+            
+            <div class="form-two-sections">
+                <!-- First Section (Left) -->
+                <div class="form-section">
+                    <h2>Product Information</h2>
+                    
+                    <div class="form-group">
+                        <label for="name">Name <span class="required">*</span></label>
+                        <input type="text" id="name" th:field="*{name}" required placeholder="Enter product name">
+                        <span class="error-message" id="nameError"></span>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="description">Description <span class="required">*</span></label>
+                        <textarea id="description" th:field="*{description}" rows="6" required placeholder="Enter product description"></textarea>
+                        <span class="error-message" id="descriptionError"></span>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="categorySearch">Categories <span class="required">*</span></label>
+                        <div class="category-tag-input-wrapper">
+                            <div class="category-tags-container" id="categoryTagsContainer"
+                                 th:attr="data-selected-ids=${product.categories != null ? #strings.listJoin(product.categories.![id], ',') : ''}">
+                                <!-- Selected categories will appear here as tags -->
+                            </div>
+                            <div class="category-search-wrapper">
+                                <input type="text" 
+                                       id="categorySearch" 
+                                       class="category-search-input" 
+                                       placeholder="Search and select categories..."
+                                       autocomplete="off">
+                                <div class="category-dropdown" id="categoryDropdown" style="display: none;">
+                                    <!-- Category options will appear here -->
+                                </div>
+                            </div>
+                            <!-- Hidden inputs to store selected category IDs -->
+                            <div id="categoryHiddenInputs"></div>
+                        </div>
+                        <span class="error-message" id="categoriesError"></span>
+                        <small class="form-hint">Select at least one category</small>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="image">Image</label>
+                        <div class="file-upload-wrapper">
+                            <input type="file" id="productImageFile" name="productImageFile" accept="image/*,.webp" style="display: none;" onchange="window.handleProductImageFileSelect(this)">
+                            <!-- Hidden input - product image is uploaded via AJAX, URL stored in image field -->
+                            <div style="display: flex; gap: 10px; margin-bottom: 15px;">
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('productImageFile').click()">
+                                    <span>📷 Choose Image</span>
+                                </button>
+                            </div>
+                            <div id="productImageInputContainer">
+                                <!-- Render existing product image path from database if editing -->
+                                <div th:if="${product.image != null and !product.image.empty}" class="image-input-wrapper" id="productImageWrapper">
+                                    <div class="image-input-group">
+                                        <input type="text" 
+                                               id="image" 
+                                               name="image" 
+                                               class="image-url-input" 
+                                               th:value="${product.image}"
+                                               readonly
+                                               style="background-color: #f8f9fa;">
+                                        <button type="button" class="btn-remove-image" onclick="window.removeProductImage()" title="Remove image">
+                                            ×
+                                        </button>
+                                    </div>
+                                </div>
+                                <!-- Product image input will be added here when file is selected -->
+                            </div>
+                            <div id="productImagePreview" class="image-preview">
+                                <img id="productPreviewImg" th:if="${product.image != null and !product.image.empty}" th:src="${product.image}" alt="Product Image Preview" style="max-width: 100%; max-height: 300px; display: block;">
+                                <span id="noProductPreview" style="display: none;">No image preview available</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Second Section (Right) -->
+                <div class="form-section">
+                    <h2>Product Settings</h2>
+                    
+                    <div class="form-group">
+                        <label for="title">Title</label>
+                        <input type="text" id="title" th:field="*{title}" placeholder="Enter product title">
+                    </div>
+
+                        <div class="form-group">
+                            <label for="attributeId">Attribute</label>
+                            <select id="attributeId" name="attributeId">
+                                <option value="">-- Select Attribute --</option>
+                                <option th:each="a : ${allAttributes}"
+                                        th:value="${a.id}"
+                                        th:text="${a.name}"
+                                        th:selected="${product.attribute != null and product.attribute.id == a.id}">
+                                </option>
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="paymentMethodId">Payment Method</label>
+                            <select id="paymentMethodId" name="paymentMethodId">
+                                <option value="">-- Select Payment Method --</option>
+                                <option th:each="pm : ${allPaymentMethods}"
+                                        th:value="${pm.id}"
+                                        th:text="${pm.name}"
+                                        th:selected="${product.paymentMethod != null and product.paymentMethod.id == pm.id}">
+                                </option>
+                            </select>
+                        </div>
+
+                    <div class="form-group">
+                        <label for="status">Status <span class="required">*</span></label>
+                        <div class="radio-group">
+                            <label class="radio-label">
+                                <input type="radio" th:field="*{status}" th:value="'Active'" name="status" required>
+                                <span>Active</span>
+                            </label>
+                            <label class="radio-label">
+                                <input type="radio" th:field="*{status}" th:value="'Inactive'" name="status" required>
+                                <span>Inactive</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="featuredProduct">Show as Featured Product</label>
+                        <div class="radio-group">
+                            <label class="radio-label">
+                                <input type="radio" th:field="*{featuredProduct}" th:value="true" name="featuredProduct">
+                                <span>Yes</span>
+                            </label>
+                            <label class="radio-label">
+                                <input type="radio" th:field="*{featuredProduct}" th:value="false" name="featuredProduct">
+                                <span>No</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Save Product</button>
+                <a th:href="@{/admin/products}" class="btn btn-secondary">Cancel</a>
+            </div>
+        </form>
+        <script th:src="@{/js/product-categories.js}"></script>
+        <script>
+            // Fallback inline log to verify script execution and network reachability
+            window.addEventListener('DOMContentLoaded', function() {
+                console.log('[cat-inline] DOMContentLoaded');
+                const input = document.getElementById('categorySearch');
+                if (!input) {
+                    console.error('[cat-inline] categorySearch input not found');
+                    return;
+                }
+                // Trigger a single test fetch on load
+                fetch('/api/categories/search?term=' + encodeURIComponent(input.value || ''), {
+                    headers: { 'Accept': 'application/json' }
+                }).then(r => {
+                    console.log('[cat-inline] test fetch status', r.status);
+                    return r.json();
+                }).then(d => {
+                    console.log('[cat-inline] test fetch length', Array.isArray(d) ? d.length : 'not array');
+                }).catch(err => console.error('[cat-inline] test fetch error', err));
+            });
+        </script>
+    </div>
+</body>
+</html>
+

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: layout(~{::content})}">
+<body>
+    <div th:fragment="content">
+        <div class="page-header">
+            <h1>Products</h1>
+            <a th:href="@{/admin/products/add}" class="btn btn-primary">Add Product</a>
+        </div>
+
+        <!-- Flash messages -->
+        <div th:if="${errorMessage}" class="alert alert-danger" role="alert" style="margin-bottom: 15px;">
+            <span th:text="${errorMessage}"></span>
+        </div>
+        <div th:if="${successMessage}" class="alert alert-success" role="alert" style="margin-bottom: 15px;">
+            <span th:text="${successMessage}"></span>
+        </div>
+
+        <div class="table-container">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>NAME</th>
+                        <th>STATUS</th>
+                        <th>IMAGE</th>
+                        <th>ACTION</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="product : ${products}">
+                        <td th:text="${product.name}"></td>
+                        <td>
+                            <span class="status-badge" th:classappend="${product.status == 'Active'} ? 'status-active' : 'status-inactive'" 
+                                  th:text="${product.status}"></span>
+                        </td>
+                        <td>
+                            <img th:if="${product.image}" th:src="${product.image}" alt="Product Image" class="table-image">
+                            <span th:unless="${product.image}">No Image</span>
+                        </td>
+                        <td class="action-buttons">
+                            <a th:href="@{/admin/products/{id}/edit(id=${product.id})}" class="btn btn-edit">Edit</a>
+                            <a th:if="${#lists.isEmpty(product.categories)}"
+                               th:href="@{/admin/products/{id}/delete(id=${product.id})}" 
+                               class="btn btn-delete" 
+                               onclick="return confirm('Are you sure you want to delete this product?')">Delete</a>
+                            <span th:unless="${#lists.isEmpty(product.categories)}" class="btn btn-delete disabled" title="Cannot delete: product has categories" style="cursor: not-allowed; opacity: 0.6;">Delete</span>
+                        </td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(products)}">
+                        <td colspan="4" class="empty-state">No products found. Click "Add Product" to create one.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</body>
+</html>
+

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:fragment="layout (content)">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gemstone Admin</title>
+    <link rel="stylesheet" th:href="@{/css/admin.css}">
+</head>
+<body>
+    <div class="admin-container">
+        <!-- Left Sidebar Menu -->
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <h2>GEMSTONE</h2>
+            </div>
+            <nav class="sidebar-nav">
+                <ul>
+                    <li>
+                        <a th:href="@{/admin}" 
+                           th:classappend="${activeMenu == 'dashboard'} ? 'active'">
+                            Dashboard
+                        </a>
+                    </li>
+                    <li>
+                        <a th:href="@{/admin/products}" 
+                           th:classappend="${activeMenu == 'products'} ? 'active'">
+                            Products
+                        </a>
+                    </li>
+                    <li>
+                        <a th:href="@{/admin/categories}" 
+                           th:classappend="${activeMenu == 'categories'} ? 'active'">
+                            Categories
+                        </a>
+                    </li>
+                    <li>
+                        <a th:href="@{/admin/attributes}"
+                           th:classappend="${activeMenu == 'attributes'} ? 'active'">
+                            Attributes
+                        </a>
+                    </li>
+                    <li>
+                        <a th:href="@{/admin/payment-methods}"
+                           th:classappend="${activeMenu == 'payment-methods'} ? 'active'">
+                            Payment Methods
+                        </a>
+                    </li>
+                </ul>
+            </nav>
+        </aside>
+
+        <!-- Right Content Area -->
+        <main class="content-area">
+            <div th:replace="${content}"></div>
+        </main>
+    </div>
+</body>
+</html>

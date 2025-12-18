@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: layout(~{::content})}">
+<body>
+<div th:fragment="content">
+    <div class="page-header">
+        <h1 th:text="${paymentMethod.id != null} ? 'Edit Payment Method' : 'Add Payment Method'"></h1>
+        <a th:href="@{/admin/payment-methods}" class="btn btn-secondary">Back to Payment Methods</a>
+    </div>
+
+    <div th:if="${errorMessage}" class="alert alert-danger" role="alert">
+        <p th:text="${errorMessage}"></p>
+    </div>
+
+    <div th:if="${successMessage}" class="alert alert-success" role="alert">
+        <p th:text="${successMessage}"></p>
+    </div>
+
+    <form th:action="${paymentMethod.id != null} ? @{/admin/payment-methods/{id}(id=${paymentMethod.id})} : @{/admin/payment-methods}"
+          th:object="${paymentMethod}"
+          method="post">
+
+        <div class="form-two-sections">
+            <div class="form-section">
+                <h2>Payment Method Info</h2>
+
+                <div class="form-group">
+                    <label for="name">Name <span class="required">*</span></label>
+                    <input type="text" id="name" th:field="*{name}" required placeholder="Enter payment method name">
+                </div>
+            </div>
+
+            <div class="form-section">
+                <h2>Settings</h2>
+
+                <div class="form-group">
+                    <label>Status <span class="required">*</span></label>
+                    <div class="radio-group">
+                        <label class="radio-label">
+                            <input type="radio" th:field="*{status}" th:value="'Active'" name="status" required>
+                            <span>Active</span>
+                        </label>
+                        <label class="radio-label">
+                            <input type="radio" th:field="*{status}" th:value="'Inactive'" name="status" required>
+                            <span>Inactive</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Options</label>
+                    <div class="payment-options-box">
+                        <label class="payment-option-row">
+                            <input type="checkbox" th:field="*{card}">
+                            <span>Card</span>
+                        </label>
+
+                        <label class="payment-option-row">
+                            <input type="checkbox" th:field="*{upiId}">
+                            <span>UPI ID</span>
+                        </label>
+
+                        <label class="payment-option-row">
+                            <input type="checkbox" th:field="*{qrCode}">
+                            <span>QR code</span>
+                        </label>
+
+                        <label class="payment-option-row">
+                            <input type="checkbox" th:field="*{cashOnDelivery}">
+                            <span>Cash on delivery</span>
+                        </label>
+                    </div>
+                    <small class="form-hint">Unchecked options will be saved as inactive.</small>
+                </div>
+            </div>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Save Payment Method</button>
+            <a th:href="@{/admin/payment-methods}" class="btn btn-secondary">Cancel</a>
+        </div>
+    </form>
+</div>
+</body>
+</html>
+
+

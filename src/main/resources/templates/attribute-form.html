@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: layout(~{::content})}">
+<body>
+<div th:fragment="content">
+    <script>
+        // Define functions immediately in global scope - must be before HTML elements
+        (function() {
+            window.addKVRow = function(btn) {
+                const container = document.getElementById('kvContainer');
+                const row = document.createElement('div');
+                row.className = 'kv-row';
+                row.innerHTML = `
+                    <input type="text" name="attrKey" class="kv-key" placeholder="Key">
+                    <input type="text" name="attrValue" class="kv-value" placeholder="Value">
+                    <button type="button" class="btn btn-secondary btn-sm kv-add" onclick="window.addKVRow(this)">+</button>
+                    <button type="button" class="btn btn-delete btn-sm kv-remove" onclick="window.removeKVRow(this)">-</button>
+                `;
+                container.appendChild(row);
+            };
+
+            window.removeKVRow = function(btn) {
+                const row = btn.closest('.kv-row');
+                const container = document.getElementById('kvContainer');
+                if (container.children.length > 1) {
+                    row.remove();
+                }
+            };
+        })();
+    </script>
+    <div class="page-header">
+        <h1 th:text="${attribute.id != null} ? 'Edit Attribute' : 'Add Attribute'"></h1>
+        <a th:href="@{/admin/attributes}" class="btn btn-secondary">Back to Attributes</a>
+    </div>
+
+    <div th:if="${errorMessage}" class="alert alert-danger" role="alert" style="margin-bottom: 15px;">
+        <span th:text="${errorMessage}"></span>
+    </div>
+    <div th:if="${successMessage}" class="alert alert-success" role="alert" style="margin-bottom: 15px;">
+        <span th:text="${successMessage}"></span>
+    </div>
+
+    <form th:action="${attribute.id != null} ? @{/admin/attributes/{id}(id=${attribute.id})} : @{/admin/attributes}" method="post" th:object="${attribute}">
+        <div class="form-two-sections">
+            <!-- First Section -->
+            <div class="form-section">
+                <h2>Attribute Info</h2>
+
+                <div class="form-group">
+                    <label for="name">Name <span class="required">*</span></label>
+                    <input type="text" id="name" th:field="*{name}" required placeholder="Enter attribute name">
+                </div>
+
+                <div class="form-group">
+                    <label for="label1">Label 1</label>
+                    <input type="text" id="label1" th:field="*{label1}" placeholder="Enter label 1">
+                </div>
+                <div class="form-group">
+                    <label for="label2">Label 2</label>
+                    <input type="text" id="label2" th:field="*{label2}" placeholder="Enter label 2">
+                </div>
+                <div class="form-group">
+                    <label for="label3">Label 3</label>
+                    <input type="text" id="label3" th:field="*{label3}" placeholder="Enter label 3">
+                </div>
+                <div class="form-group">
+                    <label for="label4">Label 4</label>
+                    <input type="text" id="label4" th:field="*{label4}" placeholder="Enter label 4">
+                </div>
+
+                <div class="form-group">
+                    <label>Key / Value Pairs</label>
+                    <div id="kvContainer" class="kv-container">
+                        <div th:if="${attribute.keyValues != null && !attribute.keyValues.isEmpty()}"
+                             th:each="entry, iterStat : ${attribute.keyValues}">
+                            <div class="kv-row">
+                                <input type="text" name="attrKey" class="kv-key" th:value="${entry.key}" placeholder="Key">
+                                <input type="text" name="attrValue" class="kv-value" th:value="${entry.value}" placeholder="Value">
+                                <button type="button" class="btn btn-secondary btn-sm kv-add" onclick="window.addKVRow(this)">+</button>
+                                <button type="button" class="btn btn-delete btn-sm kv-remove" onclick="window.removeKVRow(this)">-</button>
+                            </div>
+                        </div>
+                        <div th:if="${attribute.keyValues == null || attribute.keyValues.isEmpty()}">
+                            <div class="kv-row">
+                                <input type="text" name="attrKey" class="kv-key" placeholder="Key">
+                                <input type="text" name="attrValue" class="kv-value" placeholder="Value">
+                                <button type="button" class="btn btn-secondary btn-sm kv-add" onclick="window.addKVRow(this)">+</button>
+                                <button type="button" class="btn btn-delete btn-sm kv-remove" onclick="window.removeKVRow(this)">-</button>
+                            </div>
+                        </div>
+                    </div>
+                    <small class="form-hint">Use + to add and - to remove rows</small>
+                </div>
+            </div>
+
+            <!-- Second Section -->
+            <div class="form-section">
+                <h2>Settings</h2>
+                <div class="form-group">
+                    <label>Status <span class="required">*</span></label>
+                    <div class="radio-group">
+                        <label class="radio-label">
+                            <input type="radio" th:field="*{status}" th:value="'Active'" name="status" required>
+                            <span>Active</span>
+                        </label>
+                        <label class="radio-label">
+                            <input type="radio" th:field="*{status}" th:value="'Inactive'" name="status" required>
+                            <span>Inactive</span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Save Attribute</button>
+            <a th:href="@{/admin/attributes}" class="btn btn-secondary">Cancel</a>
+        </div>
+    </form>
+</div>
+</body>
+</html>
+
